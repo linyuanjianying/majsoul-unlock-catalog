@@ -1,10 +1,12 @@
 {
-  "schemaVersion": 1,
-  "version": 6,
-  "versionName": "2026.11.24.upstream",
-  "updatedAt": "2026-11-24",
-  "minModuleVersionCode": 25,
+  "schemaVersion": 2,
+  "version": 10,
+  "versionName": "2026.12.23.1",
+  "updatedAt": "2026-12-23",
+  "minModuleVersionCode": 79,
   "dataFile": "unlock-data.json",
-  "size": 32868,
-  "sha256": "723c0f12bee679d74cad2d3549aa407ddee9123710040958ad67fdd0da47afa8"
+  "encryption": "AES-256-GCM",
+  "keyId": "lyjy-catalog-v1",
+  "size": 46427,
+  "sha256": "0fdb946bb1cd58849e69cc2b08eacd50614902fbf57c9ac5ac3c28f7588df3c5"
 }

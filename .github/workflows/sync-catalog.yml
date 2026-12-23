@@ -5,69 +5,31 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+concurrency:
+  group: sync-encrypted-catalog
+  cancel-in-progress: false
 jobs:
   sync:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
-      - name: Install YAML parser
-        run: python -m pip install pyyaml
-      - name: Sync public upstream catalog
-        run: |
-          set -euo pipefail
-          curl --fail --location --silent --show-error \
-            https://raw.githubusercontent.com/Avenshy/MajsoulMax/main/config/max_data.yaml \
-            -o /tmp/max_data.yaml
-          python3 - <<'PY'
-          import hashlib, json, pathlib, re
-          import yaml
-          root = pathlib.Path('.')
-          raw = pathlib.Path('/tmp/max_data.yaml').read_text(encoding='utf-8')
-          data = yaml.safe_load(raw)
-          keys = {'character','skin','title','item','loading_image','emoji','endings'}
-          assert isinstance(data, dict) and set(data) == keys
-          def validate_id_list(values):
-              assert isinstance(values, list) and values
-              assert all(type(v) is int and 0 < v <= 0xffffffff for v in values)
-              assert len(values) == len(set(values))
-          for section in keys - {"emoji"}:
-              validate_id_list(data[section])
-          assert isinstance(data["emoji"], dict) and data["emoji"]
-          for character, values in data["emoji"].items():
-              assert re.fullmatch(r"[1-9][0-9]*", str(character))
-              validate_id_list(values)
-          payload = (json.dumps(data, ensure_ascii=False, indent=2) + '\n').encode()
-          manifest_path = root / 'catalog/manifest.json'
-          old = json.loads(manifest_path.read_text())
-          checksum = hashlib.sha256(payload).hexdigest()
-          if checksum == old['sha256']:
-              print('Catalog unchanged.')
-              raise SystemExit(0)
-          manifest = {
-              'schemaVersion': 1,
-              'version': old['version'] + 1,
-              'versionName': __import__('datetime').date.today().strftime('%Y.%m.%d') + '.upstream',
-              'updatedAt': __import__('datetime').date.today().isoformat(),
-              'minModuleVersionCode': 25,
-              'dataFile': 'unlock-data.json',
-              'size': len(payload),
-              'sha256': checksum,
-          }
-          (root / 'catalog/unlock-data.json').write_bytes(payload)
-          manifest_path.write_text(json.dumps(manifest, indent=2) + '\n')
-          print(f"Catalog updated: version={manifest['version']} skins={len(data['skin'])}")
-          PY
+          python-version: '3.12'
+      - run: python -m pip install 'PyYAML>=6.0.2,<7' 'cryptography>=46.0.3,<51'
+      - name: Fetch public upstream numeric metadata
+        run: curl --fail --silent --show-error --max-filesize 524288 --max-time 40 https://raw.githubusercontent.com/Avenshy/MajsoulMax/main/config/max_data.yaml -o "$RUNNER_TEMP/max_data.yaml"
+      - name: Merge additions and authenticate encrypted catalog
+        env:
+          MAJMAX_CATALOG_KEY_HEX: ${{ secrets.MAJMAX_CATALOG_KEY_HEX }}
+        run: python tools/sync.py "$RUNNER_TEMP/max_data.yaml"
       - name: Commit changed catalog
         run: |
-          if git diff --quiet -- catalog/manifest.json catalog/unlock-data.json; then
-            echo 'No catalog changes.'
-            exit 0
-          fi
+          set -euo pipefail
+          git add -- catalog/manifest.json catalog/unlock-data.json
+          if git diff --cached --quiet; then exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add catalog/manifest.json catalog/unlock-data.json
-          git commit -m 'chore: sync upstream unlock catalog'
-          git push
+          git commit -m 'chore: merge upstream catalog additions'
+          git push origin HEAD:main
